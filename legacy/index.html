@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Perseverance en Marte</title>
+  <style>
+    body { margin: 0; overflow: hidden; font-family: system-ui, sans-serif; background: #c98f65; }
+    canvas { display: block; }
+    #titulo {
+      position: fixed; top: 16px; left: 16px; padding: 10px 14px;
+      color: #fff; background: rgba(40, 18, 8, .65); border-radius: 8px;
+    }
+    #titulo h1 { margin: 0; font-size: 18px; }
+    #titulo p  { margin: 4px 0 0; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div id="titulo">
+    <h1>Perseverance · Cráter Jezero</h1>
+    <p>Arrastra para girar la cámara · rueda del ratón para acercar</p>
+  </div>
+
+  <!-- Le dice al navegador de dónde descargar Three.js -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // 1. La escena: el "mundo" donde ponemos todo
+    const escena = new THREE.Scene();
+
+    // Niebla del color del horizonte: simula el polvo en suspensión
+    const colorHorizonte = 0xd9a679;
+    escena.fog = new THREE.Fog(colorHorizonte, 40, 220);
+
+    // 2. La cámara: desde dónde miramos
+    const camara = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1000);
+    camara.position.set(10, 5, 14);
+
+    // 3. El renderizador: dibuja la escena en la pantalla
+    const renderizador = new THREE.WebGLRenderer({ antialias: true });
+    renderizador.setSize(innerWidth, innerHeight);
+    renderizador.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderizador.shadowMap.enabled = true;
+    document.body.appendChild(renderizador.domElement);
+
+    // 4. El cielo: una esfera gigante con degradado, vista desde dentro
+    const cielo = new THREE.Mesh(
+      new THREE.SphereGeometry(500, 32, 16),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        fog: false,
+        uniforms: {
+          horizonte: { value: new THREE.Color(colorHorizonte) },
+          cenit:     { value: new THREE.Color(0x8a5a45) }
+        },
+        vertexShader: `
+          varying vec3 direccion;
+          void main() {
+            direccion = normalize(position);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }`,
+        fragmentShader: `
+          uniform vec3 horizonte;
+          uniform vec3 cenit;
+          varying vec3 direccion;
+          void main() {
+            float altura = max(direccion.y, 0.0);
+            gl_FragColor = vec4(mix(horizonte, cenit, pow(altura, 0.6)), 1.0);
+            #include <colorspace_fragment>
+          }`
+      })
+    );
+    escena.add(cielo);
+
+    // 5. Las luces: un sol con sombras y una luz suave de ambiente
+    escena.add(new THREE.HemisphereLight(0xffd9b8, 0x6b3520, 1.2));
+
+    const sol = new THREE.DirectionalLight(0xfff0e0, 2.2);
+    sol.position.set(30, 40, 20);
+    sol.castShadow = true;
+    sol.shadow.mapSize.set(2048, 2048);
+    sol.shadow.camera.left = sol.shadow.camera.bottom = -30;
+    sol.shadow.camera.right = sol.shadow.camera.top = 30;
+    escena.add(sol);
+
+    // 6. El suelo (en el siguiente paso tendrá relieve)
+    const suelo = new THREE.Mesh(
+      new THREE.PlaneGeometry(600, 600),
+      new THREE.MeshStandardMaterial({ color: 0xa4502c, roughness: 1 })
+    );
+    suelo.rotation.x = -Math.PI / 2;   // acostamos el plano
+    suelo.receiveShadow = true;
+    escena.add(suelo);
+
+    // Cubo temporal para probar luces y sombras; lo reemplazará el rover
+    const cubo = new THREE.Mesh(
+      new THREE.BoxGeometry(2, 2, 2),
+      new THREE.MeshStandardMaterial({ color: 0xdddddd })
+    );
+    cubo.position.y = 1;
+    cubo.castShadow = true;
+    escena.add(cubo);
+
+    // 7. Control de la cámara con el ratón
+    const controles = new OrbitControls(camara, renderizador.domElement);
+    controles.target.set(0, 1, 0);
+    controles.maxPolarAngle = Math.PI / 2 - 0.05;  // no bajar del suelo
+    controles.minDistance = 4;
+    controles.maxDistance = 60;
+    controles.enableDamping = true;
+
+    // Ajustar al cambiar el tamaño de la ventana
+    addEventListener('resize', () => {
+      camara.aspect = innerWidth / innerHeight;
+      camara.updateProjectionMatrix();
+      renderizador.setSize(innerWidth, innerHeight);
+    });
+
+    // 8. El bucle de animación: se repite en cada fotograma
+    renderizador.setAnimationLoop(() => {
+      controles.update();
+      renderizador.render(escena, camara);
+    });
+  </script>
+</body>
+</html>
